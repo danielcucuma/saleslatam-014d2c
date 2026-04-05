@@ -1,0 +1,159 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  country           String   // "AR", "BR", "MX", "CL", etc.
+  taxId             String?  @map("tax_id") // RUT, CNPJ, RFC
+  stripeCustomerId  String?  @map("stripe_customer_id")
+  plan              String   @default("starter") // "starter" | "professional"
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  users             TenantUser[]
+  companies         Company[]
+  deals             Deal[]
+  invoices          Invoice[]
+  subscriptions     Subscription[]
+
+  @@map("tenants")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  avatarUrl     String?  @map("avatar_url")
+  emailVerified Boolean  @default(false) @map("email_verified")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenants       TenantUser[]
+  sessions      Session[]
+
+  @@map("users")
+}
+
+model TenantUser {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  userId    String   @map("user_id")
+  role      String   @default("member") // "owner" | "admin" | "member"
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  name      String
+  country   String   // "AR", "BR", "MX", etc.
+  industry  String?
+  mrr       Float    @default(0) // Monthly Recurring Revenue
+  status    String   @default("prospect") // "prospect" | "customer" | "churned"
+  ownerId   String   @map("owner_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deals     Deal[]
+  invoices  Invoice[]
+
+  @@index([tenantId])
+  @@index([ownerId])
+  @@map("companies")
+}
+
+model Deal {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  companyId     String   @map("company_id")
+  title         String
+  amountUsd     Float    @map("amount_usd")
+  currency      String   @default("USD") // "USD", "ARS", "BRL", "MXN", "CLP"
+  stage         String   @default("lead") // "lead" | "qualified" | "proposal" | "negotiation" | "won" | "lost"
+  probability   Int      @default(0) // 0-100
+  closeDate     DateTime @map("close_date")
+  ownerId       String   @map("owner_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company       Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([companyId])
+  @@index([ownerId])
+  @@index([stage])
+  @@map("deals")
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  companyId     String   @map("company_id")
+  invoiceNumber String   @unique @map("invoice_number") // "AR-2024-001", "BR-2024-001"
+  amount        Float
+  currency      String   @default("USD")
+  taxRate       Float    @default(0) @map("tax_rate") // 0.21 for 21% IVA
+  taxAmount     Float    @default(0) @map("tax_amount")
+  status        String   @default("draft") // "draft" | "sent" | "paid" | "overdue"
+  dueDate       DateTime @map("due_date")
+  paymentMethod String?  @map("payment_method") // "stripe" | "mercado_pago" | "wompi" | "khipu"
+  paidAt        DateTime? @map("paid_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company       Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([companyId])
+  @@index([status])
+  @@map("invoices")
+}
+
+model Subscription {
+  id                   String   @id @default(cuid())
+  tenantId             String   @map("tenant_id")
+  stripeSubscriptionId String   @unique @map("stripe_subscription_id")
+  stripePriceId        String   @map("stripe_price_id")
+  status               String   // "active" | "trialing" | "canceled" | "past_due"
+  currentPeriodEnd     DateTime @map("current_period_end")
+  cancelAtPeriodEnd    Boolean  @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  tenant               Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("subscriptions")
+}
